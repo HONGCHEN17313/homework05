@@ -1,0 +1,138 @@
+---
+title: "Homework05" 
+format: 
+  html: 
+    embed-resources: TRUE 
+editor: visual
+---
+
+```{r}
+#| echo: false
+#| include: false
+#| execute: false
+library(dplyr)
+library(MatchIt)
+library(cobalt)
+library(ggplot2)
+library(lme4)
+library(ggeffects)
+library(marginaleffects)
+```
+
+```{r}
+ess <- readRDS("~/Desktop/Duke Phd/Fall 2025/statistics/Statistics_Fall_2025/ess5000.rds")
+```
+
+## Preliminaries
+
+```{r}
+psych::describe(ess$ppltrst)
+```
+
+The mean of ppltrst is 4.87, variance is 1
+
+```{r}
+ggplot(ess, aes(x = ppltrst)) +
+  geom_histogram(binwidth = 1,
+                 fill = "grey",
+                 color = "white") +
+         labs(title = "Histogram of People's trust",
+              x = "Level of Trust",
+              y = "Count") +
+         theme_minimal()
+```
+
+The modal value is 5
+
+```{r}
+ggplot(ess, aes(x = ppltrst)) +
+  geom_histogram(binwidth = 1,
+                 fill = "grey") +
+  facet_wrap(~ country, ncol = 4)
+```
+
+```{r}
+d <- ess |>
+  group_by(country) |>
+  summarise(countrymean = mean(ppltrst, na.rm = TRUE),
+            n = n())
+```
+
+```{r}
+ggplot(d, aes(x = countrymean)) +
+  geom_histogram(binwidth = 0.2,
+                 fill = "grey",
+                 color = "white")
+```
+
+Under partial pooling, country-level estimates with relatively small sample sizes or extreme means will shrink toward the grand mean (approximately 5).
+
+## Single Dimension
+
+```{r}
+m0 <- lmer(ppltrst ~ 1 + (1 | country), data = ess)
+summary(m0)
+```
+
+$ICC = \frac{\tau^2}{\tau^2 + \sigma^2}$ = 0.9131/(0.9131+5.1736) = 0.15
+
+```{r}
+performance::icc(m0)
+```
+
+ICC = 0.15 means that 15% of the variance comes from the variance of country-level; 85% of the variance comes from the variance of individual level.
+
+```{r}
+m1 <- lm(ppltrst ~ 1, data = ess)
+summary(m1)
+AIC(m0,m1)
+```
+
+m1 has higher AIC than m0, which means m0 (partial pooling model) has better fit because it explains variance from both individual and country level. So we need the complexity of random intercepts.
+
+```{r}
+randome <- ranef(m0, condVar = TRUE)$country
+particalpool <- fixef(m0)[1] + randome
+particalpool
+```
+
+```{r}
+plot_predictions(m0, condition = c("country"))
+```
+
+Country 8 DK, has the highest estimate 6.69 . Country 1 AL, has the lowest estimate 3.45. In no pooling estimates, Country 8 has a mean of 6.87, country 1 has a mean of 3.00. They both have small sample sizes and extreme values, so after partial pooling, their estimate mean shrink towards the overall average.
+
+
+## Two Dimensions
+```{r}
+ess <- ess |> 
+  mutate(eduyrs01 = (eduyrs - min(eduyrs))/(max(eduyrs) - min(eduyrs)))
+m2 <- lmer(ppltrst ~ 1 + eduyrs01 + (1 | country), data = ess)
+summary(m2)
+```
+When education moves from the lowest to highest education level, it increases people's trust by 1.6397 points.
+
+```{r}
+plot_predictions(m2, condition = c("eduyrs01", "country"))
+```
+
+```{r}
+m3 <- lmer(ppltrst ~ 1 + eduyrs01 + (1 + eduyrs01| country), data = ess)
+plot_predictions(m3, condition = c("eduyrs01", "country"))
+```
+
+```{r}
+anova(m2,m3)
+```
+This model does not fit over the model without random slopes. Because AIC difference is only 2, so nearly the same fitness. For LRT, p = 0.35 > 0.05, which means adding random slopes doesn't significantly improve model fit.
+
+## Multivariate model
+```{r}
+ess <- ess |>
+  mutate(agea01   = (agea - min(agea)) / (max(agea) - min(agea)),
+         attend01 = (attend - min(attend)) / (max(attend) - min(attend)),
+         health01 = (health - min(health)) / (max(health) - min(health)))
+m4 <- lmer(ppltrst ~ 1 + eduyrs01 + agea01 + I(agea01^2) + attend01 + health01 + female + (1 | country), data = ess)
+summary(m4)
+plot_predictions(m4, condition = c("agea01"))
+```
